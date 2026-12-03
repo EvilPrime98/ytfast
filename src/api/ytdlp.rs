@@ -352,9 +352,14 @@ fn track_from_value(v: &Value) -> Option<Track> {
     if id.len() != 11 {
         return None;
     }
+    let title = text("title");
+    let unavailable = title
+        .as_deref()
+        .is_none_or(|t| matches!(t, "[Private video]" | "[Deleted video]"));
     Some(Track {
         id,
-        title: text("title").unwrap_or_else(|| "Untitled".into()),
+        unavailable,
+        title: title.unwrap_or_else(|| "Untitled".into()),
         channel: text("channel")
             .or_else(|| text("uploader"))
             .unwrap_or_default(),
@@ -743,6 +748,22 @@ mod tests {
         let p = parse_playlist_page(json).unwrap();
         assert_eq!((p.title.as_str(), p.owner.as_str()), ("Mix", "Rick"));
         assert_eq!(p.tracks.len(), 1);
+    }
+
+    #[test]
+    fn private_and_deleted_entries_are_unavailable() {
+        let json = r#"{"entries":[
+            {"id":"aaaaaaaaaaa","title":null},
+            {"id":"bbbbbbbbbbb","title":"[Private video]"},
+            {"id":"ccccccccccc","title":"[Deleted video]"},
+            {"id":"ddddddddddd","title":"Song"}
+        ]}"#;
+        let flags: Vec<bool> = parse_tracks(json)
+            .unwrap()
+            .iter()
+            .map(|t| t.unavailable)
+            .collect();
+        assert_eq!(flags, [true, true, true, false]);
     }
 
     #[test]

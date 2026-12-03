@@ -56,6 +56,7 @@ pub fn parse(xml: &str) -> Vec<Track> {
                 channel: tag(entry, "name").map(unescape).unwrap_or_default(),
                 duration_secs: None,
                 upload_day: tag(entry, "published").and_then(crate::model::parse_upload_day),
+                unavailable: false,
             })
         })
         .collect()
