@@ -192,9 +192,7 @@ impl PlaylistPage {
         } else {
             self.tracks.clone()
         };
-        self.stores
-            .player
-            .update(cx, |p, cx| p.play_tracks(queue, 0, cx));
+        self.stores.player.update(cx, |p, cx| p.play_all(queue, cx));
     }
 }
 

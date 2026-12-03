@@ -485,7 +485,7 @@ impl Render for SearchPage {
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
                 stores
                     .player
-                    .update(cx, |p, cx| p.play_tracks(all.clone(), 0, cx))
+                    .update(cx, |p, cx| p.play_all(all.clone(), cx))
             }
         };
 

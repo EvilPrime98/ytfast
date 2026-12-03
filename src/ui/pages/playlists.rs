@@ -125,9 +125,7 @@ impl PlaylistsPage {
                 this.pending = false;
                 if !tracks.is_empty() {
                     let queue = shuffled(&tracks);
-                    this.stores
-                        .player
-                        .update(cx, |p, cx| p.play_tracks(queue, 0, cx));
+                    this.stores.player.update(cx, |p, cx| p.play_all(queue, cx));
                 }
                 cx.notify();
             })

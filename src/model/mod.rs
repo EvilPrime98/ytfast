@@ -12,6 +12,7 @@ pub struct Track {
     pub channel: String,
     pub duration_secs: Option<u64>,
     pub upload_day: Option<i64>,
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +89,10 @@ pub fn looks_like_url(input: &str) -> bool {
     t.starts_with("http://") || t.starts_with("https://")
 }
 
+pub fn next_playable(tracks: &[Track], from: usize) -> Option<usize> {
+    (from..tracks.len()).find(|&ix| !tracks[ix].unavailable)
+}
+
 pub fn shuffled(tracks: &[Track]) -> Vec<Track> {
     use rand::seq::SliceRandom;
     let mut out = tracks.to_vec();
@@ -116,6 +121,19 @@ mod tests {
         assert_eq!(format_age(9, 10), "1 day ago");
         assert_eq!(format_age(0, 14), "2 weeks ago");
         assert_eq!(format_age(0, 400), "1 year ago");
+    }
+
+    #[test]
+    fn unavailable_tracks_are_passed_over() {
+        let track = |unavailable| Track {
+            unavailable,
+            ..Track::default()
+        };
+        let queue = [track(true), track(false), track(true)];
+        assert_eq!(next_playable(&queue, 0), Some(1));
+        assert_eq!(next_playable(&queue, 1), Some(1));
+        assert_eq!(next_playable(&queue, 2), None);
+        assert_eq!(next_playable(&queue, 4), None);
     }
 
     #[test]

@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use gpui::{Context, Entity, EventEmitter};
 
-use crate::api::ytdlp;
+use crate::api::ytdlp::{self, Download, YtError};
 use crate::audio::{Engine, Growth};
-use crate::model::Track;
+use crate::model::{Track, next_playable};
 use crate::runtime;
 use crate::state::history::HistoryStore;
 use crate::state::prefs::PrefsStore;
@@ -46,6 +46,14 @@ const STREAM_MIN_DURATION: u64 = 10 * 60;
 
 const SEEK_MARGIN: f32 = 0.01;
 
+const MAX_FAILURES: u8 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Chosen,
+    Unattended { failures: u8 },
+}
+
 pub struct PlayerStore {
     pub queue: Vec<Track>,
     /// Index into `queue` of the current track.
@@ -66,6 +74,8 @@ pub struct PlayerStore {
     /// Bumped per load so a slow download of a skipped track is dropped.
     load_generation: u64,
     video_generation: u64,
+    holds_video_error: bool,
+    held_video_error: Option<String>,
 }
 
 impl PlayerStore {
@@ -97,6 +107,8 @@ impl PlayerStore {
             growth: None,
             load_generation: 0,
             video_generation: 0,
+            holds_video_error: false,
+            held_video_error: None,
         };
         // Poll the audio thread. Ends when the store is dropped.
         cx.spawn(async move |this, cx| {
@@ -161,15 +173,19 @@ impl PlayerStore {
 
     fn on_ended(&mut self, cx: &mut Context<Self>) {
         let autoplay = self.prefs.read(cx).prefs.autoplay_next;
-        match self.index {
-            Some(ix) if autoplay && ix + 1 < self.queue.len() => self.start(ix + 1, false, cx),
-            _ => {
+        match self.following().filter(|_| autoplay) {
+            Some(ix) => self.start(ix, false, Start::Unattended { failures: 0 }, cx),
+            None => {
                 self.state = PlayState::Idle;
                 self.position = Duration::ZERO;
                 self.stop_engine();
                 cx.notify();
             }
         }
+    }
+
+    fn following(&self) -> Option<usize> {
+        next_playable(&self.queue, self.index? + 1)
     }
 
     fn stop_engine(&mut self) {
@@ -186,11 +202,23 @@ impl PlayerStore {
         self.play_index(start, cx);
     }
 
-    pub fn play_index(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.start(ix, true, cx);
+    pub fn play_all(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
+        let Some(first) = next_playable(&tracks, 0) else {
+            if !tracks.is_empty() {
+                toast::error(cx, "Nothing here is playable.");
+            }
+            return;
+        };
+        self.queue = tracks;
+        self.revision += 1;
+        self.start(first, true, Start::Unattended { failures: 0 }, cx);
     }
 
-    fn start(&mut self, ix: usize, open_video: bool, cx: &mut Context<Self>) {
+    pub fn play_index(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.start(ix, true, Start::Chosen, cx);
+    }
+
+    fn start(&mut self, ix: usize, open_video: bool, how: Start, cx: &mut Context<Self>) {
         let Some(track) = self.queue.get(ix).cloned() else {
             return;
         };
@@ -203,6 +231,9 @@ impl PlayerStore {
         self.seek_epoch += 1;
         self.load_generation += 1;
         let generation = self.load_generation;
+        self.video_generation += 1;
+        self.holds_video_error = how != Start::Chosen;
+        self.held_video_error = None;
         let video_mode = self.prefs.read(cx).prefs.video_mode;
         self.video = if video_mode {
             VideoState::Fetching
@@ -213,7 +244,9 @@ impl PlayerStore {
         let stream = track
             .duration_secs
             .is_some_and(|d| d >= STREAM_MIN_DURATION);
-        self.history.update(cx, |h, cx| h.record(&track, cx));
+        if how == Start::Chosen {
+            self.history.update(cx, |h, cx| h.record(&track, cx));
+        }
         if video_mode {
             self.fetch_video(cx);
             if open_video {
@@ -228,37 +261,78 @@ impl PlayerStore {
                 ytdlp::download_audio(&bin, &id, &ytdlp::cache_dir(), stream).await
             })
             .await;
-            let error = this
-                .update(cx, |s, cx| {
-                    if s.load_generation != generation {
-                        if let Ok(d) = &result {
-                            d.growth.fail();
-                        }
-                        return None;
+            this.update(cx, |s, cx| {
+                if s.load_generation != generation {
+                    if let Ok(d) = &result {
+                        d.growth.fail();
                     }
-                    let error = match result {
-                        Ok(d) => {
-                            s.engine.load(d.file, d.growth.clone(), s.volume, s.speed);
-                            s.growth = Some(d.growth);
-                            s.state = PlayState::Playing;
-                            None
-                        }
-                        Err(e) => {
-                            s.state = PlayState::Idle;
-                            Some(e.to_string())
-                        }
-                    };
-                    cx.notify();
-                    error
-                })
-                .ok()
-                .flatten();
-            if let Some(e) = error {
-                tracing::warn!("could not load {}: {e}", track.id);
-                cx.update(|cx| toast::error(cx, e));
-            }
+                    return;
+                }
+                s.finish_load(&track, how, result, cx);
+            })
+            .ok();
         })
         .detach();
+    }
+
+    fn finish_load(
+        &mut self,
+        track: &Track,
+        how: Start,
+        result: Result<Download, YtError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.holds_video_error = false;
+        let video_error = self.held_video_error.take();
+        match result {
+            Ok(d) => {
+                self.engine
+                    .load(d.file, d.growth.clone(), self.volume, self.speed);
+                self.growth = Some(d.growth);
+                self.state = PlayState::Playing;
+                if how != Start::Chosen {
+                    self.history.update(cx, |h, cx| h.record(track, cx));
+                }
+                if let Some(e) = video_error {
+                    toast::error(cx, e);
+                }
+            }
+            Err(e) => {
+                tracing::warn!("could not load {}: {e}", track.id);
+                self.state = PlayState::Idle;
+                match how {
+                    Start::Unattended { failures } if !matches!(e, YtError::NotFound) => {
+                        toast::error(cx, format!("Skipped {}: {e}", track.title));
+                        self.skip(failures + 1, cx);
+                    }
+                    Start::Unattended { .. } => {
+                        self.abandon_video();
+                        toast::error(cx, e.to_string());
+                    }
+                    Start::Chosen => toast::error(cx, e.to_string()),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn skip(&mut self, failures: u8, cx: &mut Context<Self>) {
+        if failures >= MAX_FAILURES {
+            toast::error(
+                cx,
+                format!("Playback stopped after {failures} failures in a row."),
+            );
+        } else if let Some(ix) = self.following() {
+            return self.start(ix, false, Start::Unattended { failures }, cx);
+        }
+        self.abandon_video();
+    }
+
+    fn abandon_video(&mut self) {
+        self.video_generation += 1;
+        if self.video != VideoState::Off {
+            self.video = VideoState::Unavailable;
+        }
     }
 
     fn fetch_video(&mut self, cx: &mut Context<Self>) {
@@ -283,30 +357,25 @@ impl PlayerStore {
                     .map_err(|e| e.to_string())
             })
             .await;
-            let error = this
-                .update(cx, |s, cx| {
-                    if s.video_generation != generation {
-                        return None;
+            this.update(cx, |s, cx| {
+                if s.video_generation != generation {
+                    return;
+                }
+                match result {
+                    Ok(file) => s.video = VideoState::Ready(file),
+                    Err(e) => {
+                        tracing::warn!("no video: {e}");
+                        s.video = VideoState::Unavailable;
+                        if s.holds_video_error {
+                            s.held_video_error = Some(e);
+                        } else {
+                            toast::error(cx, e);
+                        }
                     }
-                    let error = match result {
-                        Ok(file) => {
-                            s.video = VideoState::Ready(file);
-                            None
-                        }
-                        Err(e) => {
-                            s.video = VideoState::Unavailable;
-                            Some(e)
-                        }
-                    };
-                    cx.notify();
-                    error
-                })
-                .ok()
-                .flatten();
-            if let Some(e) = error {
-                tracing::warn!("no video: {e}");
-                cx.update(|cx| toast::error(cx, e));
-            }
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -332,7 +401,7 @@ impl PlayerStore {
                 self.state = PlayState::Playing;
             }
             PlayState::Idle => match self.index.or((!self.queue.is_empty()).then_some(0)) {
-                Some(ix) => return self.start(ix, false, cx),
+                Some(ix) => return self.start(ix, false, Start::Chosen, cx),
                 None => return,
             },
             PlayState::Loading => return,
@@ -342,7 +411,7 @@ impl PlayerStore {
 
     pub fn next(&mut self, cx: &mut Context<Self>) {
         match self.index {
-            Some(ix) if ix + 1 < self.queue.len() => self.start(ix + 1, false, cx),
+            Some(ix) if ix + 1 < self.queue.len() => self.start(ix + 1, false, Start::Chosen, cx),
             _ => {}
         }
     }
@@ -350,9 +419,9 @@ impl PlayerStore {
     pub fn previous(&mut self, cx: &mut Context<Self>) {
         match self.index {
             Some(ix) if ix > 0 && self.position < RESTART_THRESHOLD => {
-                self.start(ix - 1, false, cx)
+                self.start(ix - 1, false, Start::Chosen, cx)
             }
-            Some(ix) => self.start(ix, false, cx),
+            Some(ix) => self.start(ix, false, Start::Chosen, cx),
             None => {}
         }
     }

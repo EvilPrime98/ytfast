@@ -97,7 +97,7 @@ impl Render for LibraryPage {
                                     ButtonVariant::Secondary,
                                     move |_, _, cx| {
                                         shuffle_stores.player.update(cx, |p, cx| {
-                                            p.play_tracks(shuffled(&shuffle_all), 0, cx)
+                                            p.play_all(shuffled(&shuffle_all), cx)
                                         })
                                     },
                                 ))
@@ -108,7 +108,7 @@ impl Render for LibraryPage {
                                     move |_, _, cx| {
                                         stores
                                             .player
-                                            .update(cx, |p, cx| p.play_tracks(all.clone(), 0, cx))
+                                            .update(cx, |p, cx| p.play_all(all.clone(), cx))
                                     },
                                 )),
                         )
