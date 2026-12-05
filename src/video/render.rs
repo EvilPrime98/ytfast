@@ -96,11 +96,11 @@ impl Renderer {
     }
 
     pub fn set_size(&self, size: (u32, u32)) {
-        if let Ok(mut s) = self.shared.state.lock() {
-            if s.size != size {
-                s.size = size;
-                self.shared.cv.notify_one();
-            }
+        if let Ok(mut s) = self.shared.state.lock()
+            && s.size != size
+        {
+            s.size = size;
+            self.shared.cv.notify_one();
         }
     }
 
@@ -167,7 +167,7 @@ fn run(api: &Api, ctx: Ctx, shared: &Shared) {
             tracing::debug!("mpv render: {}", api.err(code));
             continue;
         }
-        for px in buf.chunks_exact_mut(4) {
+        for px in buf.as_chunks_mut::<4>().0 {
             px[3] = 255;
         }
         if let Ok(mut s) = shared.state.lock() {

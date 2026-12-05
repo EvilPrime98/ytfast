@@ -1,3 +1,5 @@
+mod search;
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -16,7 +18,6 @@ use crate::state::Stores;
 use crate::state::player::PlayState;
 use crate::ui::components::track_row::thumbnail;
 use crate::ui::icons::{Icon, icon};
-use crate::ui::shell::header::logo;
 use crate::ui::shell::player_bar::{bar, fraction, volume_drag};
 use crate::ui::theme;
 
@@ -54,7 +55,7 @@ pub fn close(cx: &mut App) {
     popup.closed_at = Some(Instant::now());
     cx.spawn(async move |cx| {
         cx.background_executor().timer(SETTLE).await;
-        platform::window::hide_popup(raw);
+        platform::window::hide_raw(raw);
     })
     .detach();
 }
@@ -117,6 +118,15 @@ pub fn toggle(cx: &mut App, x: i32, y: i32) {
     let Some((raw, scale)) = cx.global::<Popup>().native else {
         return;
     };
+    if let Some(handle) = cx
+        .global::<Popup>()
+        .handle
+        .and_then(|h| h.downcast::<MiniPlayer>())
+    {
+        handle
+            .update(cx, |this, window, cx| this.search.open(window, cx))
+            .ok();
+    }
     cx.global_mut::<Popup>().visible = true;
     cx.spawn(async move |cx| {
         cx.background_executor().timer(SETTLE).await;
@@ -129,6 +139,7 @@ struct MiniPlayer {
     stores: Stores,
     volume_bounds: Rc<Cell<Bounds<Pixels>>>,
     volume_dragging: Rc<Cell<bool>>,
+    search: search::TraySearch,
 }
 
 impl MiniPlayer {
@@ -150,6 +161,7 @@ impl MiniPlayer {
             stores,
             volume_bounds: Rc::default(),
             volume_dragging: Rc::default(),
+            search: search::TraySearch::new(cx),
         }
     }
 }
@@ -172,7 +184,10 @@ fn side_button(id: &'static str, glyph: Icon, enabled: bool) -> gpui::Stateful<g
 }
 
 impl Render for MiniPlayer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.search.scroll.step(window);
+        let search_box = self.search_box(cx);
+        let results = self.search.showing.then(|| self.search_view(cx));
         let player = self.stores.player.read(cx);
         let current = player.current().cloned();
         let state = player.state;
@@ -232,48 +247,29 @@ impl Render for MiniPlayer {
             .as_ref()
             .map_or("Nothing playing".to_string(), |t| t.title.clone());
 
-        div()
+        let frame = div()
             .flex()
             .flex_col()
-            .gap(px(14.0))
             .size_full()
-            .pt(px(16.0))
             .px(px(16.0))
-            .pb(px(22.0))
             .bg(theme::bg_chrome())
             .border_1()
-            .border_color(theme::border_subtle())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(logo(16.0))
-                    .child(
-                        div()
-                            .flex()
-                            .text_size(px(12.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(div().text_color(theme::text()).child("YT"))
-                            .child(div().text_color(theme::accent()).child("Fast")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(px(10.0))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(if state == PlayState::Playing {
-                                theme::accent()
-                            } else {
-                                theme::text_muted()
-                            })
-                            .child(match state {
-                                PlayState::Playing => "NOW PLAYING",
-                                PlayState::Loading => "LOADING",
-                                _ => "PAUSED",
-                            }),
-                    ),
-            )
+            .border_color(theme::border_subtle());
+
+        if let Some(results) = results {
+            return frame
+                .gap(px(8.0))
+                .pt(px(12.0))
+                .pb(px(10.0))
+                .child(search_box)
+                .child(results);
+        }
+
+        frame
+            .gap(px(10.0))
+            .pt(px(12.0))
+            .pb(px(16.0))
+            .child(search_box)
             .child(
                 div()
                     .flex()

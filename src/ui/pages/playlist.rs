@@ -17,7 +17,6 @@ use crate::ui::icons::Icon;
 use crate::ui::{theme, toast};
 
 const PAGE: u32 = 30;
-pub(super) const ALL: u32 = 100_000;
 
 pub struct PlaylistPage {
     stores: Stores,
@@ -158,8 +157,10 @@ impl PlaylistPage {
         let start = self.next_start;
         cx.spawn(async move |this, cx| {
             let result =
-                runtime::run(async move { ytdlp::playlist_videos(&bin, &id, start, ALL).await })
-                    .await;
+                runtime::run(
+                    async move { ytdlp::playlist_videos(&bin, &id, start, ytdlp::ALL).await },
+                )
+                .await;
             let failure = this
                 .update(cx, |this, cx| {
                     this.loading = false;

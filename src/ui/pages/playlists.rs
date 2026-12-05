@@ -6,7 +6,6 @@ use gpui::{
 
 use futures_util::StreamExt;
 
-use super::playlist::ALL;
 use super::search::message;
 use crate::api::ytdlp;
 use crate::model::{Track, shuffled};
@@ -89,7 +88,7 @@ impl PlaylistsPage {
                 futures_util::stream::iter(ids)
                     .map(|id| {
                         let bin = bin.clone();
-                        async move { ytdlp::playlist_videos(&bin, &id, 1, ALL).await }
+                        async move { ytdlp::playlist_videos(&bin, &id, 1, ytdlp::ALL).await }
                     })
                     .buffer_unordered(4)
                     .collect::<Vec<_>>()

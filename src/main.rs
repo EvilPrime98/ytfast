@@ -124,9 +124,9 @@ fn show_main_window(cx: &mut App) {
     });
     if let Some(window) = main {
         window
-            .update(cx, |_, window, _| {
+            .update(cx, |_, window, _cx| {
                 #[cfg(windows)]
-                platform::window::show(window);
+                platform::window::show(window, _cx);
                 window.activate_window();
             })
             .ok();
@@ -158,7 +158,7 @@ fn open_main_window(cx: &mut App, show: bool) {
     cx.open_window(options, |window, cx| {
         #[cfg(windows)]
         window.on_window_should_close(cx, |window, cx| {
-            !(hides_to_tray(cx) && platform::window::hide(window))
+            !(hides_to_tray(cx) && platform::window::hide(window, cx))
         });
         cx.new(|cx| AppRoot::new(stores, window, cx))
     })

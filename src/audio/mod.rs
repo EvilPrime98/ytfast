@@ -284,10 +284,10 @@ fn audio_thread(rx: mpsc::Receiver<Cmd>, shared: Arc<Mutex<Snapshot>>) {
                 }
             }
             Ok(Cmd::Seek(to)) => {
-                if let Some(l) = &loaded {
-                    if let Err(e) = l.sink.try_seek(to) {
-                        tracing::warn!("seek failed: {e}");
-                    }
+                if let Some(l) = &loaded
+                    && let Err(e) = l.sink.try_seek(to)
+                {
+                    tracing::warn!("seek failed: {e}");
                 }
             }
             Ok(Cmd::Volume(v)) => {
