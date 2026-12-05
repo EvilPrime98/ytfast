@@ -128,10 +128,8 @@ impl<S: Source> Iterator for Stretch<S> {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        if self.out_pos >= self.out.len() {
-            if self.finished || !self.refill() {
-                return None;
-            }
+        if self.out_pos >= self.out.len() && (self.finished || !self.refill()) {
+            return None;
         }
         let s = self.out[self.out_pos];
         self.out_pos += 1;

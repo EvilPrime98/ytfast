@@ -311,10 +311,10 @@ impl Focusable for AppRoot {
 
 impl Render for AppRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.loading {
-            if let Some(route) = self.pending_route.take() {
-                self.navigate(route, window, cx);
-            }
+        if !self.loading
+            && let Some(route) = self.pending_route.take()
+        {
+            self.navigate(route, window, cx);
         }
         let immersive = window.is_fullscreen() && matches!(self.page, Page::Video(_));
         let sidebar_collapsed = self.stores.prefs.read(cx).prefs.sidebar_collapsed;
