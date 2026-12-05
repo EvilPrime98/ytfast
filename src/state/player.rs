@@ -197,12 +197,41 @@ impl PlayerStore {
 
     /// Replace the queue with `tracks` and start `start`.
     pub fn play_tracks(&mut self, tracks: Vec<Track>, start: usize, cx: &mut Context<Self>) {
+        self.replace_queue(tracks, start, true, cx);
+    }
+
+    #[cfg(windows)]
+    pub fn play_tracks_in_place(
+        &mut self,
+        tracks: Vec<Track>,
+        start: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace_queue(tracks, start, false, cx);
+    }
+
+    fn replace_queue(
+        &mut self,
+        tracks: Vec<Track>,
+        start: usize,
+        open_video: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.queue = tracks;
         self.revision += 1;
-        self.play_index(start, cx);
+        self.start(start, open_video, Start::Chosen, cx);
     }
 
     pub fn play_all(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
+        self.replace_and_play(tracks, true, cx);
+    }
+
+    #[cfg(windows)]
+    pub fn play_all_in_place(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
+        self.replace_and_play(tracks, false, cx);
+    }
+
+    fn replace_and_play(&mut self, tracks: Vec<Track>, open_video: bool, cx: &mut Context<Self>) {
         let Some(first) = next_playable(&tracks, 0) else {
             if !tracks.is_empty() {
                 toast::error(cx, "Nothing here is playable.");
@@ -211,7 +240,7 @@ impl PlayerStore {
         };
         self.queue = tracks;
         self.revision += 1;
-        self.start(first, true, Start::Unattended { failures: 0 }, cx);
+        self.start(first, open_video, Start::Unattended { failures: 0 }, cx);
     }
 
     pub fn play_index(&mut self, ix: usize, cx: &mut Context<Self>) {

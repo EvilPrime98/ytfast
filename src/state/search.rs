@@ -27,6 +27,8 @@ pub struct SearchStore {
     pub loading: bool,
     /// Something was searched for at least once (to tell "no results" from "nothing yet").
     pub searched: bool,
+    skip_channels: bool,
+    pub error: Option<String>,
     /// Bumped whenever `results` change.
     pub revision: u64,
     generation: u64,
@@ -34,6 +36,14 @@ pub struct SearchStore {
 }
 
 impl SearchStore {
+    #[cfg(windows)]
+    pub fn without_channels() -> Self {
+        Self {
+            skip_channels: true,
+            ..Self::default()
+        }
+    }
+
     pub fn set_mode(&mut self, mode: SearchMode, cx: &mut Context<Self>) {
         if self.mode != mode {
             self.mode = mode;
@@ -60,8 +70,13 @@ impl SearchStore {
         self.channels.clear();
         self.playlists.clear();
         self.revision += 1;
+        self.error = None;
         let is_link = looks_like_url(&query);
-        self.pending = if is_link { 1 } else { 3 };
+        self.pending = match (is_link, self.skip_channels) {
+            (true, _) => 1,
+            (false, true) => 2,
+            (false, false) => 3,
+        };
         self.loading = true;
         cx.notify();
 
@@ -89,6 +104,9 @@ impl SearchStore {
                             }
                             Err(e) => Some(e.to_string()),
                         };
+                        if error.is_some() {
+                            s.error = error.clone();
+                        }
                         s.revision += 1;
                         s.finish_one();
                         cx.notify();
@@ -105,7 +123,7 @@ impl SearchStore {
         if is_link {
             return videos;
         }
-        let channels = {
+        let channels = (!self.skip_channels).then(|| {
             let (bin, query) = (bin.clone(), query.clone());
             self.spawn_list(
                 "channel",
@@ -114,7 +132,7 @@ impl SearchStore {
                 |s, channels| s.channels = channels,
                 cx,
             )
-        };
+        });
         let playlists = self.spawn_list(
             "playlist",
             generation,
@@ -124,7 +142,9 @@ impl SearchStore {
         );
         cx.spawn(async move |_, _| {
             videos.await;
-            channels.await;
+            if let Some(channels) = channels {
+                channels.await;
+            }
             playlists.await;
         })
     }
@@ -151,6 +171,9 @@ impl SearchStore {
                         }
                         Err(e) => Some(e.to_string()),
                     };
+                    if error.is_some() && what == "playlist" {
+                        s.error = error.clone();
+                    }
                     s.finish_one();
                     cx.notify();
                     error

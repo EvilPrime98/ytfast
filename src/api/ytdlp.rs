@@ -105,6 +105,8 @@ pub async fn search_playlists(
     parse_playlist_search(&run(cmd).await?)
 }
 
+pub const ALL: u32 = 100_000;
+
 fn flat_range(bin: &str, url: &str, start: u32, end: u32) -> Command {
     let mut cmd = command(bin);
     cmd.args(["--flat-playlist", "-J", "--no-warnings"])

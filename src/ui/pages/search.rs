@@ -554,7 +554,7 @@ impl Render for SearchPage {
     }
 }
 
-pub(super) fn message(text: impl Into<gpui::SharedString>) -> impl IntoElement {
+pub(crate) fn message(text: impl Into<gpui::SharedString>) -> impl IntoElement {
     div()
         .flex()
         .flex_1()

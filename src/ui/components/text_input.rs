@@ -70,6 +70,12 @@ impl TextInput {
         &self.value
     }
 
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.anchor = Some(0);
+        self.caret = self.len();
+        cx.notify();
+    }
+
     fn len(&self) -> usize {
         self.value.chars().count()
     }
@@ -234,10 +240,7 @@ impl TextInput {
             },
             "home" => self.move_caret(0, shift),
             "end" => self.move_caret(len, shift),
-            "a" if command => {
-                self.anchor = Some(0);
-                self.caret = len;
-            }
+            "a" if command => self.select_all(cx),
             "c" if command => {
                 if let Some(text) = self.selected_text() {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
