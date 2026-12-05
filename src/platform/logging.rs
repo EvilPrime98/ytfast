@@ -56,8 +56,13 @@ pub fn init() -> Option<WorkerGuard> {
         tracing::error!("panic: {info}");
         default_hook(info);
     }));
+    let built = std::env::current_exe()
+        .and_then(|exe| exe.metadata()?.modified())
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |age| age.as_secs());
     tracing::info!(
-        "YTFast {} starting (logs: {})",
+        "YTFast {} starting (logs: {}) built={built}",
         env!("CARGO_PKG_VERSION"),
         dir.display()
     );
