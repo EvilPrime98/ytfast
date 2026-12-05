@@ -54,7 +54,7 @@ pub fn close(cx: &mut App) {
     popup.closed_at = Some(Instant::now());
     cx.spawn(async move |cx| {
         cx.background_executor().timer(SETTLE).await;
-        platform::window::hide_popup(raw);
+        platform::window::hide_raw(raw);
     })
     .detach();
 }

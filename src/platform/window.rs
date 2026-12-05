@@ -1,4 +1,4 @@
-use gpui::Window;
+use gpui::{App, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -29,7 +29,7 @@ pub fn present_popup(raw: isize, scale: f32, x: i32, y: i32, width: f32, height:
     unsafe { SetForegroundWindow(raw as HWND) };
 }
 
-pub fn hide_popup(raw: isize) {
+pub fn hide_raw(raw: isize) {
     unsafe { ShowWindow(raw as HWND, SW_HIDE) };
 }
 
@@ -63,17 +63,20 @@ fn place_popup(hwnd: HWND, scale: f32, x: i32, y: i32, width: f32, height: f32) 
     }
 }
 
-pub fn hide(window: &Window) -> bool {
+pub fn hide(window: &Window, cx: &mut App) -> bool {
     let Some(hwnd) = hwnd(window) else {
         return false;
     };
-    unsafe { ShowWindow(hwnd, SW_HIDE) };
+    let raw = hwnd as isize;
+    cx.spawn(async move |_| hide_raw(raw)).detach();
     true
 }
 
-pub fn show(window: &Window) {
+pub fn show(window: &Window, cx: &mut App) {
     if let Some(hwnd) = hwnd(window) {
-        show_hwnd(hwnd, FRAMES);
+        let raw = hwnd as isize;
+        cx.spawn(async move |_| show_hwnd(raw as HWND, FRAMES))
+            .detach();
     }
 }
 
