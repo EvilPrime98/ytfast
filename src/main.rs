@@ -11,6 +11,7 @@ mod route;
 mod runtime;
 mod state;
 mod ui;
+mod video;
 
 use gpui::{
     App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, point,
@@ -68,7 +69,7 @@ fn main() {
             cx.set_global(stores);
 
             #[cfg(windows)]
-            platform::tray::init(cx, show_main_window);
+            platform::tray::init(cx, show_main_window, ui::mini_player::toggle);
 
             // GPUI's default quits on the last window closing everywhere but macOS, which would
             // pre-empt the check below; quitting is decided here instead.
@@ -102,31 +103,46 @@ fn main() {
 
             // A hidden start (login autostart) only makes sense when the tray can bring the
             // window back; otherwise show it.
-            if !(start_hidden && hides_to_tray(cx)) {
-                open_main_window(cx);
-            }
+            open_main_window(cx, !(start_hidden && hides_to_tray(cx)));
         });
 }
 
 /// Focuses the existing window, or opens a new one if it was closed to the tray.
 fn show_main_window(cx: &mut App) {
-    if let Some(window) = cx.windows().first().copied() {
+    #[cfg(windows)]
+    ui::mini_player::close(cx);
+    let main = cx.windows().into_iter().find(|w| {
+        #[cfg(windows)]
+        {
+            !ui::mini_player::is_popup(cx, *w)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = w;
+            true
+        }
+    });
+    if let Some(window) = main {
         window
-            .update(cx, |_, window, _| window.activate_window())
+            .update(cx, |_, window, _cx| {
+                #[cfg(windows)]
+                platform::window::show(window, _cx);
+                window.activate_window();
+            })
             .ok();
         cx.activate(true);
     } else {
-        open_main_window(cx);
+        open_main_window(cx, true);
     }
 }
 
-fn open_main_window(cx: &mut App) {
-    // 1100x720, min 900x600, frameless on win/linux with custom controls (macOS: inset
+fn open_main_window(cx: &mut App, show: bool) {
+    // 1400x900, min 1000x650, frameless on win/linux with custom controls (macOS: inset
     // titlebar with native traffic lights).
-    let bounds = Bounds::centered(None, size(px(1100.0), px(720.0)), cx);
+    let bounds = Bounds::centered(None, size(px(1400.0), px(900.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(900.0), px(600.0))),
+        window_min_size: Some(size(px(1000.0), px(650.0))),
         titlebar: Some(TitlebarOptions {
             title: Some("YTFast".into()),
             appears_transparent: true,
@@ -134,12 +150,20 @@ fn open_main_window(cx: &mut App) {
         }),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some("ytfast".into()),
+        show,
+        focus: show,
         ..Default::default()
     };
     let stores = cx.global::<Stores>().clone();
     cx.open_window(options, |window, cx| {
+        #[cfg(windows)]
+        window.on_window_should_close(cx, |window, cx| {
+            !(hides_to_tray(cx) && platform::window::hide(window, cx))
+        });
         cx.new(|cx| AppRoot::new(stores, window, cx))
     })
     .unwrap();
-    cx.activate(true);
+    if show {
+        cx.activate(true);
+    }
 }

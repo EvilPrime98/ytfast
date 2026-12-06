@@ -1,11 +1,12 @@
 [package]
 name = "ytfast"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "A desktop audio-only player for YouTube, in the spirit of YouTube Music"
 license = "MIT"
 
 [dependencies]
+wsola = "0.3"
 gpui-ce = "0.2.2"
 gpui_ce_platform = "0.1.0"
 anyhow = "1"
@@ -23,10 +24,15 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 open = "5"
+rand = "0.10"
+notify-rust = "4"
+libloading = "0.8"
 rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3", "symphonia-vorbis", "symphonia-flac", "symphonia-wav"] }
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.21", default-features = false }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [build-dependencies]
 winresource = "0.1"
@@ -42,3 +48,6 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.dev.package.wsola]
+opt-level = 3
