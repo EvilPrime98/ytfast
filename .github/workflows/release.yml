@@ -21,8 +21,6 @@ jobs:
         include:
           - platform: windows
             os: windows-latest
-          - platform: linux
-            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -41,38 +39,21 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: System libraries (Linux)
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libx11-xcb-dev \
-            libvulkan-dev libfontconfig-dev libasound2-dev libssl-dev libdbus-1-dev pkg-config
-
       - name: Stage the app folder
         shell: bash
         run: packaging/stage.sh
 
       - name: Windows installer (Inno Setup)
-        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.version.outputs.version }}" packaging\windows\ytfast.iss
-
-      - name: Linux tarball
-        if: matrix.platform == 'linux'
-        run: |
-          v='${{ steps.version.outputs.version }}'
-          cp packaging/linux/ytfast.desktop packaging/icon.png dist/YTFast/
-          tar -C dist -czf "dist/YTFast-$v-linux-x86_64.tar.gz" YTFast
 
       - uses: actions/upload-artifact@v4
         with:
           name: YTFast-${{ matrix.platform }}
           path: |
             dist/YTFast-Setup-*.exe
-            dist/YTFast-*-linux-x86_64.tar.gz
 
       - name: Attach to the GitHub release
         if: github.ref_type == 'tag'
@@ -80,4 +61,3 @@ jobs:
         with:
           files: |
             dist/YTFast-Setup-*.exe
-            dist/YTFast-*-linux-x86_64.tar.gz
