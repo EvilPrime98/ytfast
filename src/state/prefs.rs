@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct Prefs {
     /// Output volume, 0.0..=1.0.
     pub volume: f32,
+    pub speed: f32,
     /// Path of the `yt-dlp` binary; empty means "find it on PATH".
     pub ytdlp_path: String,
     /// Play the next queued track when one ends.
@@ -20,18 +21,29 @@ pub struct Prefs {
     pub sidebar_collapsed: bool,
     /// Keep playing from the tray when the window is closed.
     pub keep_running_in_background: bool,
+    pub channel_notifications: bool,
+    pub channel_poll_minutes: u64,
+    pub video_mode: bool,
+    pub video_max_height: u32,
+    pub libmpv_path: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
             volume: 0.8,
+            speed: 1.0,
             ytdlp_path: String::new(),
             autoplay_next: true,
             search_limit: 15,
             cache_limit_mb: 1024,
             sidebar_collapsed: false,
             keep_running_in_background: true,
+            channel_notifications: true,
+            channel_poll_minutes: 30,
+            video_mode: false,
+            video_max_height: 720,
+            libmpv_path: String::new(),
         }
     }
 }
@@ -54,10 +66,10 @@ impl Prefs {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            if let Err(e) = std::fs::write(&p, json) {
-                tracing::warn!("could not save prefs to {}: {e}", p.display());
-            }
+        if let Ok(json) = serde_json::to_string_pretty(self)
+            && let Err(e) = std::fs::write(&p, json)
+        {
+            tracing::warn!("could not save prefs to {}: {e}", p.display());
         }
     }
 }
@@ -105,5 +117,7 @@ mod tests {
         assert!(p.autoplay_next);
         assert_eq!(p.search_limit, 15);
         assert!(p.ytdlp_path.is_empty());
+        assert!(!p.video_mode);
+        assert_eq!(p.video_max_height, 720);
     }
 }

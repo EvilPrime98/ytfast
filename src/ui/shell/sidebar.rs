@@ -21,6 +21,9 @@ impl Sidebar {
     pub fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         // The library count in the entry follows the store.
         cx.observe(&stores.library, |_, _, cx| cx.notify()).detach();
+        cx.observe(&stores.channels, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&stores.prefs, |_, _, cx| cx.notify()).detach();
         Self {
             stores,
             current: Route::home(),
@@ -31,8 +34,12 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let saved = self.stores.library.read(cx).tracks.len();
-        let entries: [(Route, Icon, String); 4] = [
-            (Route::Home, Icon::Search, "Search".into()),
+        let new_videos = self.stores.channels.read(cx).unseen_total();
+        let video_mode = self.stores.prefs.read(cx).prefs.video_mode;
+        let mut entries: Vec<(Route, Icon, String)> = vec![
+            (Route::Home, Icon::Music, "Home".into()),
+            (Route::Search, Icon::Search, "Search".into()),
+            (Route::Subscriptions, Icon::Play, "My Feed".into()),
             (Route::NowPlaying, Icon::Queue, "Now playing".into()),
             (
                 Route::Library,
@@ -43,8 +50,22 @@ impl Render for Sidebar {
                     "Library".into()
                 },
             ),
+            (Route::History, Icon::History, "History".into()),
+            (
+                Route::Channels,
+                Icon::Users,
+                if new_videos > 0 {
+                    format!("Channels ({new_videos} new)")
+                } else {
+                    "Channels".into()
+                },
+            ),
+            (Route::Playlists, Icon::Playlist, "Playlists".into()),
             (Route::Settings, Icon::Gear, "Settings".into()),
         ];
+        if video_mode {
+            entries.insert(4, (Route::Video, Icon::Play, "Video".into()));
+        }
         div()
             .flex()
             .flex_col()
@@ -61,7 +82,11 @@ impl Render for Sidebar {
                     .into_iter()
                     .enumerate()
                     .map(|(ix, (route, glyph, label))| {
-                        let active = route == self.current;
+                        let active = route == self.current
+                            || (route == Route::Channels
+                                && matches!(self.current, Route::Channel(..)))
+                            || (route == Route::Playlists
+                                && matches!(self.current, Route::Playlist(_)));
                         let color = if active {
                             theme::text()
                         } else {
